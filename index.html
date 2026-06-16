@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>クリック停止スロット</title>
+<!-- スマートフォン用のビューポートとズーム禁止の設定 -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+
+<style>
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-family: sans-serif;
+  
+  /* タッチ時の選択やズーム、余計な挙動を防止 */
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  
+  /* 画面全体を中央寄せのベースにするための設定 */
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* ★ 開始前の画面タップを促す案内 */
+#startGuide {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 24px;
+  font-weight: bold;
+  text-align: center;
+  width: 90%;
+  line-height: 1.5;
+  text-shadow: 0 0 10px #000;
+  z-index: 2000;
+}
+
+/* ★ 左上ステータス (画面左上に絶対配置) */
+#statusArea {
+  position: absolute;
+  top: calc(20px + env(safe-area-inset-top));
+  left: calc(20px + env(safe-area-inset-left));
+  font-size: 20px; /* スマホで見やすいように少しコンパクトに */
+  font-weight: bold;
+  line-height: 1.5;
+  text-shadow: 0 0 10px #000;
+  z-index: 1000;
+}
+
+/* ★ BET操作 */
+#betControls {
+  margin-top: 8px;
+}
+
+.betButton {
+  width: 44px;
+  height: 44px;
+  font-size: 22px;
+  font-weight: bold;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  background: orange;
+  margin: 0 5px;
+  color: #000;
+}
+
+/* ★ ゲーム画面のコンテナ (常に画面中央に配置されるよう修正) */
+#gameArea {
+  display: none;
+  text-align: center;
+  width: 100%;
+  max-width: 450px;
+  margin: 0 auto;
+}
+
+#gameArea h1 {
+  font-size: 36px;
+  margin: 0 0 15px 0;
+}
+
+/* ★ スロット */
+.slot-container {
+  display: flex;
+  justify-content: center;
+  gap: 15px;
+  padding: 10px;
+  margin: 0 auto 20px;
+  width: 90%;
+  max-width: 360px;
+  box-sizing: border-box;
+}
+
+/* ★ reel */
+.window {
+  flex: 1; /* 画面幅に応じて綺麗に3等分されるよう変更 */
+  aspect-ratio: 3 / 4; /* 縦横比を固定して崩れを防ぐ */
+  max-width: 100px;
+  background: rgba(0,0,0,0.5);
+  border: 2px solid #ddd;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 45px; /* スマホの枠に収まるサイズ */
+  color: white;
+  box-shadow: 0 0 15px rgba(255,255,255,0.3);
+  cursor: pointer;
+}
+
+.window:hover {
+  transform: scale(1.03);
+}
+
+/* ★ SPINボタン */
+#spinButton {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 14px 40px; /* 押しやすいサイズに調整 */
+  font-size: 22px;
+  border-radius: 8px;
+  border: none;
+  cursor: pointer;
+  background-color: #f5a623;
+  color: #222;
+  font-weight: bold;
+  box-shadow: 0 0 15px rgba(255,180,0,0.7);
+}
+
+#spinButton:hover {
+  transform: scale(1.05);
+  background-color: #ffb733;
+}
+
+/* ★ メッセージ */
+#message {
+  margin-top: 20px;
+  height: 1.5em;
+  font-size: 22px;
+  font-weight: bold;
+}
+
+/* ★ コイン画像 */
+.coinImage {
+  position: absolute;
+  width: 50px;
+  pointer-events: none;
+  z-index: 9999;
+}
+</style>
+</head>
+
+<body>
+
+<!-- スマホ用開始案内 -->
+<div id="startGuide">画面をタップするか<br>「S」キーを押してスタート！</div>
+
+<!-- ★ 左上表示 -->
+<div id="statusArea">
+  COIN : <span id="coinDisplay">100</span><br>
+  COUNT : <span id="countDisplay">0</span><br>
+  BET : <span id="betDisplay">1</span>
+  <div id="betControls">
+    <button class="betButton" id="minusBet">-</button>
+    <button class="betButton" id="plusBet">+</button>
+  </div>
+</div>
+
+<div id="gameArea">
+  <h1>7️⃣7️⃣7️⃣</h1>
+  <div class="slot-container">
+    <div class="window" id="reel1">🍒</div>
+    <div class="window" id="reel2">🍋</div>
+    <div class="window" id="reel3">⭐</div>
+  </div>
+  <button id="spinButton">SPIN</button>
+  <div id="message"></div>
+</div>
+
+<script>
+/* ★ 効果音 */
+const seSpin = new Audio("SPIN.mp3");
+const seStop = new Audio("SPINSTOP.mp3");
+const seCoin3 = new Audio("コイン3.mp3");
+const seCoin5 = new Audio("コイン5.mp3");
+
+/* ★ 絵柄 */
+const symbols = ["🍒", "🍋", "⭐", "🍇", "🔔", "7️⃣"];
+
+/* ★ reel */
+const reelEls = [
+  document.getElementById("reel1"),
+  document.getElementById("reel2"),
+  document.getElementById("reel3")
+];
+
+/* ★ 各要素 */
+const startGuide = document.getElementById("startGuide");
+const spinButton = document.getElementById("spinButton");
+const messageEl = document.getElementById("message");
+const gameArea = document.getElementById("gameArea");
+const coinDisplay = document.getElementById("coinDisplay");
+const countDisplay = document.getElementById("countDisplay");
+const betDisplay = document.getElementById("betDisplay");
+const plusBet = document.getElementById("plusBet");
+const minusBet = document.getElementById("minusBet");
+
+/* ★ 管理 */
+let intervals = [null, null, null];
+let stopped = [false, false, false];
+let started = false;
+
+/* ★ コイン */
+let coins = 100;
+/* ★ カウント */
+let count = 0;
+/* ★ BET */
+let bet = 1;
+
+/* ★ 起動 */
+window.addEventListener("load", () => {
+  document.body.style.background = "#000";
+});
+
+/* ★ ゲーム開始処理（共通） */
+function startGame() {
+  if (started) return;
+  started = true;
+
+  startGuide.style.display = "none"; // 案内を消す
+  document.body.style.backgroundImage = 'url("SM.png")';
+  document.body.style.backgroundSize = "contain";
+  document.body.style.backgroundPosition = "center";
+  document.body.style.backgroundRepeat = "no-repeat";
+  gameArea.style.display = "block";
+
+  // iOSの音声を有効化するための空再生
+  seSpin.load();
+  seStop.load();
+  seCoin3.load();
+  seCoin5.load();
+}
+
+/* Sキー開始 */
+document.addEventListener("keydown", (e) => {
+  if (e.key === "s" || e.key === "S") {
+    startGame();
+  }
+});
+
+/* 画面タップ開始（PCのクリックも含む） */
+document.addEventListener("click", (e) => {
+  // すでに開始している場合や、BETボタン等の操作時はスルー
+  if (!started && e.target.tagName !== 'BUTTON') {
+    startGame();
+  }
+});
+
+/* ★ BET + */
+function handlePlusBet() {
+  if (bet < 50) {
+    bet++;
+    betDisplay.textContent = bet;
+  }
+}
+plusBet.addEventListener("click", handlePlusBet);
+
+/* ★ BET - */
+function handleMinusBet() {
+  if (bet > 1) {
+    bet--;
+    betDisplay.textContent = bet;
+  }
+}
+minusBet.addEventListener("click", handleMinusBet);
+
+/* ★ ランダム */
+function getRandomSymbol() {
+  const index = Math.floor(Math.random() * symbols.length);
+  return symbols[index];
+}
+
+/* ★ coin.png生成 */
+function createCoins(amount) {
+  for (let i = 0; i < amount; i++) {
+    const coin = document.createElement("img");
+    coin.src = "coin.png";
+    coin.className = "coinImage";
+    const centerX = window.innerWidth / 2;
+    const randomX = centerX - 120 + Math.random() * 240;
+    const randomY = window.innerHeight - 150 + Math.random() * 100;
+
+    coin.style.left = randomX + "px";
+    coin.style.top = randomY + "px";
+    coin.style.transform = `rotate(${Math.random() * 360}deg)`;
+    document.body.appendChild(coin);
+
+    setTimeout(() => { coin.remove(); }, 3000);
+  }
+}
+
+/* ★ block.png生成 */
+function createBlocks(amount) {
+  for (let i = 0; i < amount; i++) {
+    const block = document.createElement("img");
+    block.src = "block.png";
+    block.className = "coinImage";
+    const centerX = window.innerWidth / 2;
+    const randomX = centerX - 120 + Math.random() * 240;
+    const randomY = window.innerHeight - 180 + Math.random() * 100;
+
+    block.style.left = randomX + "px";
+    block.style.top = randomY + "px";
+    block.style.transform = `rotate(${Math.random() * 360}deg)`;
+    document.body.appendChild(block);
+
+    setTimeout(() => { block.remove(); }, 3000);
+  }
+}
+
+/* ★ SPIN */
+function spin() {
+  if (coins <= 0 || count >= 10) {
+    messageEl.textContent = "GAME OVER";
+    messageEl.style.color = "red";
+    return;
+  }
+  if (coins < bet) {
+    messageEl.textContent = "コイン不足";
+    messageEl.style.color = "yellow";
+    return;
+  }
+  if (spinButton.disabled) return;
+
+  spinButton.disabled = true;
+  messageEl.textContent = "";
+
+  /* ★ BET消費 */
+  coins -= bet;
+  coinDisplay.textContent = coins;
+
+  /* ★ カウント */
+  count++;
+  countDisplay.textContent = count;
+
+  /* ★ SPIN音 */
+  seSpin.currentTime = 0;
+  seSpin.play().catch(() => {}); // iOS対策
+
+  stopped = [false, false, false];
+
+  reelEls.forEach((reelEl, i) => {
+    clearInterval(intervals[i]);
+    intervals[i] = setInterval(() => {
+      reelEl.textContent = getRandomSymbol();
+    }, 100);
+  });
+}
+
+/* ★ reel停止 */
+function stopReel(index) {
+  if (!started || stopped[index] || intervals[index] === null) return;
+
+  stopped[index] = true;
+  clearInterval(intervals[index]);
+  reelEls[index].textContent = getRandomSymbol();
+
+  /* ★ 停止音 */
+  seStop.currentTime = 0;
+  seStop.play().catch(() => {});
+
+  /* ★ 全停止 */
+  if (stopped[0] && stopped[1] && stopped[2]) {
+    checkResult();
+  }
+}
+
+/* ★ クリック＆タップでリール停止 */
+reelEls.forEach((reelEl, index) => {
+  reelEl.addEventListener("click", (e) => {
+    e.preventDefault();
+    stopReel(index);
+  });
+  reelEl.addEventListener("touchstart", (e) => {
+    e.preventDefault(); 
+    stopReel(index);
+  });
+});
+
+/* ★ 判定 */
+function checkResult() {
+  const v1 = reelEls[0].textContent;
+  const v2 = reelEls[1].textContent;
+  const v3 = reelEls[2].textContent;
+
+  /* ★ 777 */
+  if (v1 === "7️⃣" && v2 === "7️⃣" && v3 === "7️⃣") {
+    messageEl.textContent = "777 JACKPOT!";
+    messageEl.style.color = "#ff0000";
+    coins += bet * 50;
+    coinDisplay.textContent = coins;
+    createBlocks(50);
+    seCoin5.currentTime = 0;
+    seCoin5.play().catch(() => {});
+  }
+  /* ★ 7以外3枚揃い */
+  else if (v1 === v2 && v2 === v3 && v1 !== "7️⃣") {
+    messageEl.textContent = "3枚揃い！";
+    messageEl.style.color = "#ffd700";
+    coins += bet * 10;
+    coinDisplay.textContent = coins;
+    createCoins(10);
+    seCoin5.currentTime = 0;
+    seCoin5.play().catch(() => {});
+  }
+  /* ★ 2枚揃い */
+  else if (v1 === v2 || v2 === v3 || v1 === v3) {
+    messageEl.textContent = "2枚揃い！";
+    messageEl.style.color = "#00ffff";
+    coins += bet * 3;
+    coinDisplay.textContent = coins;
+    createCoins(3);
+    seCoin3.currentTime = 0;
+    seCoin3.play().catch(() => {});
+  }
+  else {
+    messageEl.textContent = "";
+  }
+
+  /* ★ GAME OVER */
+  if (coins <= 0 || count >= 10) {
+    messageEl.textContent = "GAME OVER";
+    messageEl.style.color = "white";
+  }
+
+  spinButton.disabled = false;
+}
+
+/* ★ SPINボタンイベント（クリック＆タップ） */
+spinButton.addEventListener("click", (e) => {
+  spin();
+});
+spinButton.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  spin();
+});
+
+</script>
+</body>
+</html>
